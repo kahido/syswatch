@@ -1,0 +1,42 @@
+# quincy only.
+groups:
+  # Pi-hole runs in Docker on quincy, so systemd can't see it. The metrics come from
+  # textfile-collector/pihole-health.sh (pihole.prom), run every minute by a systemd timer.
+  - name: pihole
+    rules:
+      - alert: PiHoleContainerDown
+        expr: pihole_container_running == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pi-hole container is not running on {{ $labels.host }}"
+          description: "DNS for the LAN is down. Check `docker ps -a` and `docker logs pihole`."
+
+      - alert: PiHoleDNSDown
+        expr: pihole_dns_up == 0 unless on(host) pihole_container_running == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pi-hole on {{ $labels.host }} does not answer DNS queries"
+          description: "The container is running but DNS queries time out. Check `docker logs pihole`."
+
+      - alert: PiHoleUpstreamDNSDown
+        expr: pihole_upstream_dns_up == 0 and on(host) pihole_dns_up == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pi-hole on {{ $labels.host }} cannot resolve names through its upstream servers"
+          description: "Local answers still work, but internet names fail (SERVFAIL). Check the upstream DNS servers and the internet connection."
+
+      - alert: PiHoleMetricsMissing
+        expr: absent(pihole_dns_up)
+        for: 15m
+        labels:
+          severity: warning
+          host: quincy
+        annotations:
+          summary: "Pi-hole health metrics are missing on quincy"
+          description: "pihole.prom is not exported. Check `systemctl status pihole-health.timer` and the textfile directory."

@@ -1,0 +1,62 @@
+[Unit]
+Description=Prometheus Node Exporter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=node_exporter
+Group=node_exporter
+
+StateDirectory=node_exporter
+
+# Identity and privileges
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+
+# Filesystem
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+# Kernel, devices, and host state
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+# ProtectProc=invisible
+# ProcSubset=pid
+
+# Network
+# RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Process and syscall restrictions
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# SystemCallArchitectures=native
+# SystemCallFilter=@system-service
+# SystemCallFilter=~@privileged @resources @mount @swap @reboot @obsolete
+
+ExecStart=/usr/local/bin/node_exporter \
+  --web.listen-address=127.0.0.1:9100 \
+  --web.telemetry-path=/metrics \
+  --collector.systemd \
+  --collector.systemd.unit-include='(pihole|prometheus|grafana|prometheus-alertmanager).service' \
+  --collector.textfile \
+  --collector.textfile.directory=/var/lib/node_exporter \
+  --collector.thermal_zone \
+  --collector.filesystem.mount-points-exclude='^/(dev|proc|sys|run/user/.+|snap.*)($|/)' \
+  --collector.diskstats.device-exclude='^(zram|loop|ram|fd|sr|dm-)[0-9]+'
+
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

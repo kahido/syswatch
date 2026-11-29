@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo ">> Running pre-commit validation"
+make validate
+
+echo ">> Pre-commit checks passed"

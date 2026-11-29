@@ -1,0 +1,55 @@
+name: Validate configurations
+
+on:
+  pull_request:
+    paths:
+      - 'prometheus/**'
+      - 'scripts/**'
+      - 'docker/**'
+      - 'grafana/**'
+      - 'Makefile'
+      - '.github/workflows/validate.yml'
+  push:
+    branches:
+      - main
+
+jobs:
+  validate:
+    name: Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install validation tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y prometheus prometheus-alertmanager shellcheck yamllint
+
+      - name: Show tool versions
+        run: |
+          promtool --version
+          amtool --version
+          shellcheck --version
+          yamllint --version
+
+      - name: Run make validate
+        run: make validate
+
+      - name: Run make lint
+        run: make lint
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

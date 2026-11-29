@@ -1,0 +1,218 @@
+# NAS only (vividy): MergerFS pool and SnapRAID, from the textfile collector .prom files.
+groups:
+  - name: nas-storage
+    rules:
+      - alert: MergerFSNotMounted
+        expr: mergerfs_mounted == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MergerFS pool on {{ $labels.host }} is not mounted or is not writable"
+          description: >
+            The MergerFS pool is unavailable. Check the mount unit,
+            underlying member disks, and filesystem errors.
+
+      # MergerFS metrics: textfile-collector/mergerfs-health.sh (mergerfs.prom), every minute.
+      # A branch whose disk is missing is an empty directory on the SD card, and MergerFS
+      # may write new files there.
+      - alert: MergerFSMemberMissing
+        expr: mergerfs_branch_mounted == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MergerFS member disk {{ $labels.branch }} is not mounted on {{ $labels.host }}"
+          description: >
+            The branch {{ $labels.branch }} is not on its own filesystem. The disk may be
+            disconnected, failed, or not mounted at boot. New files may land on the SD card.
+
+      # ext4 with errors=remount-ro switches to read-only after a filesystem error.
+      - alert: MergerFSMemberReadOnly
+        expr: mergerfs_branch_mounted == 1 and mergerfs_branch_writable == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MergerFS member disk {{ $labels.branch }} is read-only on {{ $labels.host }}"
+          description: >
+            The filesystem of {{ $labels.branch }} is mounted read-only, usually after a
+            filesystem or I/O error. Check `dmesg`, run fsck, and check the disk SMART data.
+
+      # Parity disks are not part of the pool; mergerfs-health.sh checks them the same way as
+      # the branches when SNAPRAID_PARITY is set (every minute, while the SnapRAID job runs daily).
+      # Without the parity disk, sync and scrub fail and a failed data disk cannot be recovered.
+      - alert: SnapRAIDParityMissing
+        expr: snapraid_parity_mounted == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID parity disk for {{ $labels.parity }} is not mounted on {{ $labels.host }}"
+          description: >
+            The directory of {{ $labels.parity }} is not on its own filesystem. The parity disk may be
+            disconnected, failed, or not mounted at boot. The next sync will fail.
+
+      - alert: SnapRAIDParityReadOnly
+        expr: snapraid_parity_mounted == 1 and snapraid_parity_writable == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID parity disk for {{ $labels.parity }} is read-only on {{ $labels.host }}"
+          description: >
+            The parity filesystem is mounted read-only, usually after a filesystem or I/O error.
+            Sync cannot update parity. Check `dmesg`, run fsck, and check the disk SMART data.
+
+      # The disk is mounted, but the parity file is gone (deleted, wrong disk mounted there).
+      - alert: SnapRAIDParityFileMissing
+        expr: snapraid_parity_mounted == 1 and snapraid_parity_file_present == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID parity file {{ $labels.parity }} is missing on {{ $labels.host }}"
+          description: >
+            The parity disk is mounted but the parity file does not exist. Check that the right disk is
+            mounted there; SnapRAID refuses to sync without it.
+
+      # SnapRAID metrics are written by snapraid-sync.sh and its exporters
+      # (snapraid-script/), once per run, at the end of the daily job:
+      #   snapraid_jobs.prom    time and duration of the last successful sync/scrub
+      #   snapraid_status.prom  `snapraid status` after sync and scrub
+      #   snapraid_diff.prom    `snapraid diff` before sync (changes the sync has to process)
+      #   snapraid_smart.prom   `snapraid smart` (SSD health alerts are in ssd.yml, from smartctl_exporter)
+      # The exporters leave a metric out when SnapRAID does not know its value.
+
+      # The last run ended (snapraid_jobs.prom written) without a successful sync:
+      # the sync failed, or the delete/update thresholds (DEL_THRESHOLD/UP_THRESHOLD) blocked it.
+      # A run with no changes to sync counts as successful.
+      - alert: SnapRAIDSyncFailed
+        expr: |
+          node_textfile_mtime_seconds{file=~".*snapraid_jobs.prom"}
+          - ignoring(file) snapraid_sync_timestamp_seconds
+          > 12 * 3600
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID sync did not complete in the last run on {{ $labels.host }}"
+          description: >
+            The last snapraid-sync.sh run ended without a successful sync
+            (last successful sync {{ $value | humanizeDuration }} before the run ended).
+            Parity may not reflect recent changes. Check the job report: if the
+            delete/update threshold blocked the sync, verify the changes and run it with -f.
+
+      # The job did not run or did not finish at all (timer, crash, NAS down).
+      - alert: SnapRAIDSyncStale
+        expr: time() - snapraid_sync_timestamp_seconds > 26 * 3600
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID sync has not completed recently on {{ $labels.host }}"
+          description: >
+            No successful sync has been recorded for {{ $value | humanizeDuration }}.
+            Check the SnapRAID timer, service logs, and NAS availability.
+
+      # Same as SnapRAIDSyncFailed, for scrub. Assumes a scrub in every run (SCRUB_DELAYED_RUN=0);
+      # it is also skipped when the sync failed or was blocked, then SnapRAIDSyncFailed fires as well.
+      - alert: SnapRAIDScrubFailed
+        expr: |
+          node_textfile_mtime_seconds{file=~".*snapraid_jobs.prom"}
+          - ignoring(file) snapraid_scrub_timestamp_seconds
+          > 12 * 3600
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID scrub did not complete in the last run on {{ $labels.host }}"
+          description: "The last snapraid-sync.sh run ended without a successful scrub. Check the job report."
+
+      - alert: SnapRAIDScrubStale
+        expr: time() - snapraid_scrub_timestamp_seconds > 7 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "SnapRAID scrub has not completed recently on {{ $labels.host }}"
+          description: >
+            No scrub has completed for {{ $value | humanizeDuration }}.
+            Verify that the scrub job runs and succeeds.
+
+      # Each run scrubs 5% of the array, blocks older than 10 days (SCRUB_PERCENT/SCRUB_AGE),
+      # so every block is checked about every 20 days.
+      - alert: SnapRAIDScrubBehind
+        expr: snapraid_scrub_age_days{type="oldest"} > 30
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Part of the SnapRAID array has not been scrubbed for {{ $value }} days on {{ $labels.host }}"
+          description: >
+            The oldest scrubbed block is {{ $value }} days old, so silent corruption there would go unnoticed.
+            Check that the scrub runs every day, or raise SCRUB_PERCENT.
+
+      - alert: SnapRAIDErrors
+        expr: snapraid_status{type="errors_detected"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID reports errors on {{ $labels.host }}"
+          description: >
+            `snapraid status` reports silent or I/O errors.
+            Run `snapraid status` and investigate before relying on parity recovery.
+
+      # Status is taken after the job: a sync still "in progress" means it was interrupted,
+      # parity is partly updated. The next run stops at its "previous sync completed" check.
+      - alert: SnapRAIDSyncInterrupted
+        expr: snapraid_status{type="sync_in_progress"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SnapRAID sync was interrupted on {{ $labels.host }}"
+          description: >
+            `snapraid status` shows an unfinished sync. Run `snapraid sync` manually
+            and check why the previous one stopped (disk error, power loss, killed job).
+
+      # Same as DEL_THRESHOLD in snapraid.conf: the script does not sync then, as many removed
+      # files usually mean an unmounted data disk or an accidental deletion.
+      - alert: SnapRAIDManyFilesRemoved
+        expr: snapraid_diff_files_total{state="removed"} >= 100
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} files removed since the last SnapRAID sync on {{ $labels.host }}"
+          description: >
+            A data disk may be unmounted, or files were deleted by mistake. Do not sync until
+            this is checked: the files can still be restored with `snapraid fix`.
+
+      # The .prom files are written once a day; host.yml TextfileMetricsStale (1 h) skips them.
+      # This also catches a single exporter failing (it keeps the old file, e.g. snapraid_smart.prom).
+      - alert: SnapRAIDMetricsStale
+        expr: time() - node_textfile_mtime_seconds{file=~".*snapraid_.*prom"} > 26 * 3600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SnapRAID metrics {{ $labels.file }} on {{ $labels.host }} are stale"
+          description: >
+            The file has not been updated for {{ $value | humanizeDuration }}.
+            Check the "Prometheus metrics" hook output in the snapraid-sync.sh report.
+
+      # absent() returns a series without target labels, so the host is set here.
+      # This is the one place where a static host label is correct (there is only one NAS).
+      - alert: NASMetricsMissing
+        expr: absent(mergerfs_mounted) or absent(snapraid_status)
+        for: 15m
+        labels:
+          severity: warning
+          host: vividy
+        annotations:
+          summary: "MergerFS/SnapRAID metrics are missing on vividy"
+          description: >
+            The mergerfs_* or snapraid_* metrics are not exported at all.
+            Check that the .prom files exist in the textfile collector directory.

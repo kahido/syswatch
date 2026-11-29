@@ -1,0 +1,10 @@
+[Unit]
+Description=Write Pi-hole health metrics for node_exporter
+After=docker.service
+
+[Service]
+Type=oneshot
+# Set TEXTFILE_DIR to node_exporter's --collector.textfile.directory if it differs.
+Environment=TEXTFILE_DIR=/var/lib/node_exporter
+Environment=PIHOLE_CONTAINER=pihole
+ExecStart=/usr/local/bin/pihole-health.sh

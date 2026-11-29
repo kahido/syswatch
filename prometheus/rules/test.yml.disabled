@@ -1,0 +1,12 @@
+groups:
+  - name: test-alerts
+    rules:
+      - alert: TestAlert
+        expr: vector(1)
+        for: 0m
+        labels:
+          severity: warning
+          host: quincy
+        annotations:
+          summary: "Test alert from Prometheus"
+          description: "This alert is used to verify Alertmanager notification delivery."

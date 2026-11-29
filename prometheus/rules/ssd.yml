@@ -1,0 +1,126 @@
+# SMART rules for SATA SSDs (smartctl_exporter).
+# NVMe-only metrics (critical_warning, media_errors, available_spare, percentage_used)
+# are not exported for SATA drives, so they are not used here.
+groups:
+  - name: ssd-health
+    rules:
+      - alert: SmartHealthFailed
+        expr: smartctl_device_smart_status != 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SMART health failed on {{ $labels.host }} device {{ $labels.device }}"
+          description: "The SSD reports a failed SMART overall-health status. Back up and replace the drive."
+
+      # smartctl exit status bit 4: a pre-failure attribute is at or below its threshold now.
+      - alert: SmartPrefailAttributeBelowThreshold
+        expr: floor(smartctl_device_smartctl_exit_status / 16) % 2 == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SMART pre-failure attribute below threshold on {{ $labels.host }} device {{ $labels.device }}"
+          description: "At least one pre-failure SMART attribute has reached its threshold. Run `smartctl -a` and plan a replacement."
+
+      # smartctl exit status bits 0-2: smartctl could not read the device correctly.
+      - alert: SmartctlReadFailed
+        expr: smartctl_device_smartctl_exit_status % 8 > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "smartctl cannot read {{ $labels.device }} on {{ $labels.host }}"
+          description: "smartctl exited with status {{ $value }}. SMART data for this device may be incomplete."
+
+      # Matched by serial number: USB disks can come back under another device name (sda -> sdb).
+      - alert: SmartDeviceMissing
+        expr: |
+          max_over_time(smartctl_device[1d])
+          unless on(instance, serial_number)
+          smartctl_device
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SSD {{ $labels.device }} on {{ $labels.host }} is no longer reported"
+          description: >
+            smartctl_exporter reported this device during the last day but does not report it now.
+            The disk may be disconnected or dead.
+
+      - alert: SmartReallocatedSectorsIncreasing
+        expr: increase(smartctl_device_attribute{attribute_id="5", attribute_value_type="raw"}[24h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Reallocated blocks increased on {{ $labels.host }} device {{ $labels.device }}"
+          description: "The SSD reallocated more blocks in the last 24 hours. Watch the trend and plan a replacement if it keeps growing."
+
+      - alert: SmartPendingSectors
+        expr: smartctl_device_attribute{attribute_id="197", attribute_value_type="raw"} > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pending sectors on {{ $labels.host }} device {{ $labels.device }}"
+          description: "{{ $value }} sectors are waiting to be reallocated. Run a SnapRAID scrub and check SMART details."
+
+      - alert: SmartUncorrectableErrorsIncreasing
+        expr: increase(smartctl_device_attribute{attribute_id="187", attribute_value_type="raw"}[24h]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uncorrectable errors on {{ $labels.host }} device {{ $labels.device }}"
+          description: "The SSD reported new uncorrectable read errors. Run `snapraid -p new scrub` / `snapraid fix` and plan a replacement."
+
+      - alert: SmartCRCErrorsIncreasing
+        expr: increase(smartctl_device_attribute{attribute_id="199", attribute_value_type="raw"}[24h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SATA CRC errors on {{ $labels.host }} device {{ $labels.device }}"
+          description: "New interface CRC errors. This usually means a bad SATA cable, connector, or backplane, not a bad SSD."
+
+      # Prefer the vendor-neutral ATA device statistic; fall back to the vendor-specific
+      # normalized wear attributes (177 Samsung, 202 Crucial/Micron, 231 SSD_Life_Left, 233 Intel).
+      - alert: SSDWearHigh
+        expr: |
+          (smartctl_device_statistics{statistics_name="Percentage Used Endurance Indicator"} >= 80)
+          or on(instance, device)
+          (100 - smartctl_device_attribute{attribute_id=~"177|202|231|233", attribute_value_type="value"} >= 80)
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSD {{ $labels.device }} on {{ $labels.host }} has used {{ $value }}% of its endurance"
+          description: "Plan a replacement before the drive reaches its rated write endurance."
+
+      - alert: SmartSelfTestErrors
+        expr: smartctl_device_self_test_log_error_count - smartctl_device_self_test_log_error_count offset 1d > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SMART self-test failed on {{ $labels.host }} device {{ $labels.device }}"
+          description: "A new failed self-test appeared in the SMART log. Review `smartctl -l selftest`."
+
+      - alert: SmartTemperatureHigh
+        expr: smartctl_device_temperature{temperature_type="current"} > 60
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "SSD temperature is high on {{ $labels.host }} device {{ $labels.device }}"
+          description: "Current temperature: {{ $value }}°C. Check airflow, enclosure cooling, and workload."
+
+      - alert: SmartTemperatureCritical
+        expr: smartctl_device_temperature{temperature_type="current"} > 70
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "SSD temperature is critically high on {{ $labels.host }} device {{ $labels.device }}"
+          description: "Current temperature: {{ $value }}°C (most SATA SSDs are rated up to 70°C). Reduce workload and improve cooling immediately."

@@ -1,0 +1,94 @@
+# Alertmanager configuration for quincy: Telegram + email + Watchdog heartbeat.
+# Step-by-step setup: README.md ("Notifications (Alertmanager)").
+#
+#   critical  -> Telegram + email   (two independent channels)
+#   warning   -> Telegram
+#   Watchdog  -> heartbeat webhook only (healthchecks.io), never to a person
+#
+# Replace every <...> placeholder. Secrets are read from files in /etc/alertmanager/secrets/,
+# so this file contains none of them.
+# Check: amtool check-config alertmanager.yml
+
+global:
+  resolve_timeout: 5m
+  # SMTP account that sends the mail (Gmail: app password, needs 2-step verification).
+  smtp_smarthost: "smtp.gmail.com:587"
+  smtp_from: "quincy alerts <<sender>@gmail.com>"
+  smtp_auth_username: "<sender>@gmail.com"
+  smtp_auth_password_file: /etc/alertmanager/secrets/smtp-password
+  smtp_require_tls: true
+
+route:
+  receiver: telegram                    # anything not matched below (e.g. a rule without severity)
+  group_by: [alertname, host]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    # Must stay the first route: Watchdog fires all the time and must not reach a person.
+    - matchers: [alertname = "Watchdog"]
+      receiver: heartbeat
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 5m
+      continue: false
+
+    - matchers: [severity = "critical"]
+      receiver: critical
+      repeat_interval: 4h               # remind more often while unresolved
+
+    - matchers: [severity = "warning"]
+      receiver: telegram
+      # Optional quiet hours for warnings (critical alerts always go out):
+      # mute_time_intervals: [night]
+
+# time_intervals:
+#   - name: night
+#     time_intervals:
+#       - times:
+#           - start_time: "22:00"
+#             end_time: "24:00"
+#           - start_time: "00:00"
+#             end_time: "07:00"
+#         location: Europe/Warsaw
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - &telegram
+        bot_token_file: /etc/alertmanager/secrets/telegram-token
+        chat_id: <chat-id>              # integer, no quotes (negative for a group chat)
+        send_resolved: true
+        parse_mode: HTML
+        message: |-
+          {{ if eq .Status "firing" }}🔥 FIRING{{ else }}✅ RESOLVED{{ end }}: <b>{{ .CommonLabels.alertname }}</b> ({{ .CommonLabels.severity }}) on {{ .CommonLabels.host }}
+          {{ range .Alerts }}• {{ .Annotations.summary }}
+          {{ end }}
+
+  - name: critical
+    telegram_configs:
+      - *telegram
+    email_configs:
+      - to: "<recipient>@example.com"
+        send_resolved: true
+
+  - name: heartbeat
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/heartbeat-url   # e.g. https://hc-ping.com/<uuid>
+        send_resolved: false
+
+inhibit_rules:
+  # Host down: mute all other alerts of the same host (target down, NAS metrics missing, ...).
+  - source_matchers: [alertname = "HostUnreachable"]
+    target_matchers: [alertname != "HostUnreachable"]
+    equal: [host]
+  # A critical alert mutes its warning counterpart for the same object.
+  - source_matchers: [alertname = "FilesystemCritical"]
+    target_matchers: [alertname = "FilesystemAlmostFull"]
+    equal: [host, mountpoint]
+  - source_matchers: [alertname = "SmartTemperatureCritical"]
+    target_matchers: [alertname = "SmartTemperatureHigh"]
+    equal: [host, device]
+  - source_matchers: [alertname = "RaspberryPiCPUTemperatureCritical"]
+    target_matchers: [alertname = "RaspberryPiCPUTemperatureHigh"]
+    equal: [host]

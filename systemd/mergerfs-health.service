@@ -1,0 +1,14 @@
+[Unit]
+Description=Write MergerFS pool health metrics for node_exporter
+
+[Service]
+Type=oneshot
+# Set TEXTFILE_DIR to node_exporter's --collector.textfile.directory if it differs.
+Environment=TEXTFILE_DIR=/var/lib/node_exporter
+# The MergerFS mount point and its branch directories, as in the mergerfs line of /etc/fstab.
+Environment=MERGERFS_POOL=/mnt/pool
+Environment="MERGERFS_BRANCHES=/mnt/dA /mnt/dB"
+# Optional: SnapRAID parity files, as in the "parity"/"2-parity" lines of /etc/snapraid.conf
+# (space-separated). /mnt/parity/snapraid.parity is a placeholder. Remove the line to skip the check.
+Environment="SNAPRAID_PARITY=/mnt/parity/snapraid.parity"
+ExecStart=/usr/local/bin/mergerfs-health.sh

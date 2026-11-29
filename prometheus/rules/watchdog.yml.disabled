@@ -1,0 +1,18 @@
+# Always-firing alert that proves the whole alerting pipeline works
+# (Prometheus evaluates rules -> Alertmanager receives -> Alertmanager can send HTTP).
+# Alertmanager forwards it as a heartbeat (HTTP POST) to an external monitoring service;
+# if the pings stop, that service notifies you.
+#
+# Before enabling (rename to watchdog.yml), add the "heartbeat" route and receiver to
+# alertmanager.yml (see claude_notes/prometheus-rules-review-2026-11-12.md), otherwise
+# this alert goes to the default receiver and notifies you every repeat_interval.
+groups:
+  - name: watchdog
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Alerting pipeline heartbeat"
+          description: "This alert always fires. If the heartbeat service stops receiving it, Prometheus or Alertmanager is down."

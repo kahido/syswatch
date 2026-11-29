@@ -1,0 +1,103 @@
+# quincy only: health of the monitoring stack (Prometheus, Alertmanager, Grafana).
+groups:
+  - name: prometheus-self
+    rules:
+      - alert: PrometheusRuleEvaluationFailures
+        expr: increase(prometheus_rule_evaluation_failures_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus rule evaluation failures"
+          description: "One or more recording or alerting rules failed to evaluate."
+
+      - alert: PrometheusTSDBHighUsage
+        expr: prometheus_tsdb_storage_blocks_bytes > 1600000000
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus TSDB is approaching its configured 2 GB limit"
+          description: "Current persisted TSDB size: {{ $value | humanize1024 }}B."
+
+      - alert: PrometheusScrapeBodySizeExceeded
+        expr: increase(prometheus_target_scrapes_exceeded_body_size_limit_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus scrape responses exceed the body-size limit"
+          description: "One or more scrape responses exceeded the configured body-size limit and were dropped."
+
+      - alert: PrometheusConfigReloadFailed
+        expr: prometheus_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus configuration reload failed"
+          description: "Prometheus is still running the previous configuration. Run `promtool check config`."
+
+      - alert: PrometheusNotificationsFailing
+        expr: increase(prometheus_notifications_errors_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot send alerts to Alertmanager"
+          description: "Alerts may not be delivered. Check that Alertmanager is running and reachable."
+
+      # Only evaluates if Alertmanager itself is scraped.
+      - alert: AlertmanagerConfigReloadFailed
+        expr: alertmanager_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alertmanager configuration reload failed"
+          description: "Alertmanager is still running the previous configuration. Run `amtool check-config`."
+
+      # Only evaluates if Alertmanager itself is scraped. A notification channel is broken
+      # (expired token, changed SMTP password, DNS). The alert itself is delivered through the
+      # other channel: critical alerts go to Telegram and email (see alertmanager.example.yml).
+      - alert: AlertmanagerNotificationsFailing
+        expr: increase(alertmanager_notifications_failed_total{integration!="webhook"}[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager cannot send {{ $labels.integration }} notifications"
+          description: >
+            {{ $value | humanize }} {{ $labels.integration }} notifications failed in the last 15 minutes.
+            Check `journalctl -u prometheus-alertmanager` (or `-u alertmanager`) for the error.
+
+      # The Watchdog heartbeat webhook (healthchecks.io) fails: the external service then reports
+      # missing pings as well, but this tells that quincy is fine and only the ping fails.
+      - alert: AlertmanagerHeartbeatFailing
+        expr: increase(alertmanager_notifications_failed_total{integration="webhook"}[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alertmanager cannot send the Watchdog heartbeat"
+          description: "Check the heartbeat URL and that quincy can reach the monitoring service."
+
+  # Requires node_exporter with --collector.systemd.
+  - name: monitoring-services
+    rules:
+      # Services on quincy that must always run. "inactive" means stopped without failing
+      # (SystemdUnitFailed covers "failed"). The regex covers upstream and Debian package unit names.
+      # prometheus.service is not listed: if it stops, nothing evaluates rules (the Watchdog covers it).
+      - alert: MonitoringServiceNotRunning
+        expr: |
+          node_systemd_unit_state{
+            host="quincy",
+            state="inactive",
+            name=~"(grafana-server|alertmanager|prometheus-alertmanager|docker)\\.service"
+          } == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.name }} is not running on {{ $labels.host }}"
+          description: "Start it with `systemctl start {{ $labels.name }}` and check why it stopped."

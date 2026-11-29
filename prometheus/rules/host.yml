@@ -1,0 +1,241 @@
+# Rules for every host (quincy, vividy): availability, Raspberry Pi hardware,
+# filesystems, memory, systemd units and textfile-collector health.
+groups:
+  - name: host-availability
+    rules:
+      # All targets of a host are down: the host itself (or the network to it) is down.
+      # Alertmanager inhibits the other alerts of this host while this one fires.
+      # quincy runs Prometheus itself, so its outage is only detected by the Watchdog heartbeat.
+      - alert: HostUnreachable
+        expr: max by (host) (up) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Host {{ $labels.host }} is unreachable"
+          description: >
+            Prometheus cannot scrape any exporter on {{ $labels.host }} for 5 minutes.
+            Check whether the Pi is powered on (power supply!) and reachable on the network,
+            and whether the MikroTik firewall permits quincy to reach the exporter ports.
+
+      # A single exporter is down while the host is still reachable.
+      - alert: HostScrapeTargetDown
+        expr: up == 0 unless on(host) (max by (host) (up) == 0)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }} on {{ $labels.host }} ({{ $labels.instance }})"
+          description: >
+            The exporter has been unreachable for 5 minutes while other targets on the host still respond.
+            Check the exporter service on {{ $labels.host }}.
+
+      - alert: HostRebooted
+        expr: time() - node_boot_time_seconds < 300
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host {{ $labels.host }} rebooted"
+          description: "The host booted within the last 5 minutes."
+
+      - alert: HostClockNotSynchronised
+        expr: min_over_time(node_timex_sync_status[5m]) == 0 and node_timex_maxerror_seconds >= 16
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Clock is not synchronised on {{ $labels.host }}"
+          description: "NTP is not synchronised. Time-based alerts (SnapRAID sync/scrub age) may be wrong."
+
+  - name: raspberry-pi
+    rules:
+      # The Raspberry Pi firmware throttles the CPU at 80 °C (soft limit) and hard-limits at 85 °C.
+      - alert: RaspberryPiCPUTemperatureHigh
+        expr: node_thermal_zone_temp{type="cpu-thermal"} > 70
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU temperature on {{ $labels.host }} is {{ $value | printf \"%.1f\" }}°C"
+          description: "Close to the 80 °C throttling limit. Check the heatsink/fan and the case airflow."
+
+      - alert: RaspberryPiCPUTemperatureCritical
+        expr: node_thermal_zone_temp{type="cpu-thermal"} > 80
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CPU on {{ $labels.host }} is throttling at {{ $value | printf \"%.1f\" }}°C"
+          description: "The Pi is throttling the CPU. Check the fan and cooling immediately."
+
+      # Reported by the raspberrypi-hwmon driver (chip "rpi_volt"). The flag is sticky:
+      # it can stay set until the next reboot even after the voltage has recovered.
+      - alert: RaspberryPiUndervoltage
+        expr: node_hwmon_in_lcrit_alarm_volts == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Undervoltage detected on {{ $labels.host }}"
+          description: >
+            The power supply cannot deliver enough current. USB SSDs may disconnect
+            (MergerFS member missing, read-only filesystems, SMART devices missing).
+            Use the official PSU or a powered USB hub / externally powered SSD enclosures.
+
+  - name: filesystem-capacity
+    rules:
+      - alert: FilesystemAlmostFull
+        expr: |
+          (
+            node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}
+            /
+            node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}
+          ) * 100 < 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} on {{ $labels.host }} has less than 15% free space"
+          description: "Available space: {{ $value | printf \"%.1f\" }}%"
+
+      - alert: FilesystemCritical
+        expr: |
+          (
+            node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}
+            /
+            node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}
+          ) * 100 < 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} on {{ $labels.host }} has less than 5% free space"
+          description: "Available space: {{ $value | printf \"%.1f\" }}%. Act soon: the filesystem may become full and services may fail."
+
+      - alert: FilesystemFillingQuickly
+        expr: |
+          (
+            predict_linear(
+              node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}[6h],
+              24 * 3600
+            ) < 0
+          )
+          and
+          (
+            node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}
+            /
+            node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|squashfs|overlay"}
+          ) * 100 < 40
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} on {{ $labels.host }} may fill within 24 hours"
+          description: "The current growth trend predicts no available space within 24 hours."
+
+      - alert: FilesystemInodesAlmostExhausted
+        expr: |
+          (
+            node_filesystem_files_free{fstype!~"tmpfs|ramfs|squashfs|overlay|fuse.*|vfat"}
+            /
+            node_filesystem_files{fstype!~"tmpfs|ramfs|squashfs|overlay|fuse.*|vfat"}
+          ) * 100 < 5
+          and node_filesystem_files{fstype!~"tmpfs|ramfs|squashfs|overlay|fuse.*|vfat"} > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} on {{ $labels.host }} has less than 5% free inodes"
+          description: "New files cannot be created once inodes run out, even with free space left."
+
+      - alert: FilesystemReadOnly
+        expr: node_filesystem_readonly{fstype!~"tmpfs|ramfs|squashfs|overlay"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Filesystem {{ $labels.mountpoint }} on {{ $labels.host }} is read-only"
+          description: >
+            A filesystem became read-only. This can indicate an I/O error,
+            SSD failure, filesystem error, or a device being remounted read-only.
+
+      - alert: FilesystemDeviceError
+        expr: node_filesystem_device_error{fstype!~"tmpfs|ramfs|squashfs|overlay"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Cannot read filesystem {{ $labels.mountpoint }} on {{ $labels.host }}"
+          description: >
+            node_exporter cannot read the filesystem stats (statfs failed).
+            Typical causes: a hung MergerFS/FUSE mount or a disconnected member disk.
+
+  - name: memory
+    rules:
+      - alert: HighMemoryPressure
+        expr: |
+          (
+            1
+            -
+            node_memory_MemAvailable_bytes
+            /
+            node_memory_MemTotal_bytes
+          ) * 100 > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.host }}"
+          description: "Available memory is below 10% for 10 minutes."
+
+      - alert: PersistentSwapUsage
+        expr: node_memory_SwapTotal_bytes > 0 and node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes < 0.2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Swap is heavily used on {{ $labels.host }}"
+          description: "More than 80% of swap has been used for 15 minutes."
+
+  # Requires node_exporter with --collector.systemd.
+  - name: systemd
+    rules:
+      # Any failed unit, including SnapRAID sync/scrub oneshot jobs.
+      - alert: SystemdUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unit {{ $labels.name }} failed on {{ $labels.host }}"
+          description: "Check `systemctl status {{ $labels.name }}` and `journalctl -u {{ $labels.name }}`."
+
+  # Metrics written to .prom files and read by the node_exporter textfile collector
+  # (vividy: MergerFS/SnapRAID, quincy: Pi-hole). If the script writing a file stops,
+  # node_exporter keeps serving the last values, so the alerts based on them never fire.
+  # The SnapRAID .prom files are written once a day, after the sync, and are excluded here:
+  # stale SnapRAID files are caught by SnapRAIDMetricsStale (> 26 h) in mergerfs-snapraid.yml.
+  - name: textfile-collector
+    rules:
+      - alert: TextfileMetricsStale
+        expr: time() - node_textfile_mtime_seconds{file!~".*snapraid.*"} > 3600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Textfile metrics {{ $labels.file }} on {{ $labels.host }} are stale"
+          description: >
+            The .prom file has not been updated for {{ $value | humanizeDuration }}.
+            Check the timer/script that generates it.
+
+      - alert: TextfileMetricsScrapeError
+        expr: node_textfile_scrape_error == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "node_exporter cannot read textfile metrics on {{ $labels.host }}"
+          description: >
+            The textfile collector reports an error (unreadable or malformed .prom file).
+            Check the node_exporter log.
