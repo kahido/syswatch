@@ -6,9 +6,9 @@ textfile collector. They are run by `snapraid-sync.sh` (based on
 daily SnapRAID job, and read the output of the `snapraid` commands that the job already ran,
 so no `snapraid` command runs twice.
 
-The MergerFS pool on the same NAS is monitored by a separate collector,
-`../prometheus-rules/textfile-collector/mergerfs-health.sh` (see [MergerFS collector](#mergerfs-collector)).
-The alert rules for both are in `../prometheus-rules/mergerfs-snapraid.yml`.
+The MergerFS pool and the parity disk on the same NAS are checked every minute by a separate collector,
+`mergerfs-health` ([textfile-collectors.md](textfile-collectors.md#mergerfs-health-vividy)). The alert rules for
+both are in `prometheus/rules/mergerfs-snapraid.yml` ([Alert rules](#alert-rules)).
 
 The scripts only run `snapraid` (or read files) and write `.prom` files: they do not download
 or send anything.
@@ -17,12 +17,12 @@ or send anything.
 
 | File | What it does |
 |---|---|
-| `snapraid-sync.sh` | Daily SnapRAID job (diff, sync, scrub, report). Saves the raw `diff`, `status`, `smart` output and the time of each successful sync/scrub for the exporters. |
-| `snapraid.conf` | Configuration of `snapraid-sync.sh` (not the SnapRAID configuration, that is `/etc/snapraid.conf`). |
-| `diff_exporter.py` | `snapraid diff` → `snapraid_diff.prom` |
-| `status_exporter.py` | `snapraid status` → `snapraid_status.prom` |
-| `smart_exporter.py` | `snapraid smart` → `snapraid_smart.prom` |
-| `jobs_exporter.py` | Last successful sync/scrub time and duration → `snapraid_jobs.prom` |
+| `scripts/snapraid-sync.sh` | Daily SnapRAID job (diff, sync, scrub, report). Saves the raw `diff`, `status`, `smart` output and the time of each successful sync/scrub for the exporters. |
+| `scripts/snapraid.conf` | Configuration of `snapraid-sync.sh` (not the SnapRAID configuration, that is `/etc/snapraid.conf`). |
+| `scripts/diff_exporter.py` | `snapraid diff` → `snapraid_diff.prom` |
+| `scripts/status_exporter.py` | `snapraid status` → `snapraid_status.prom` |
+| `scripts/smart_exporter.py` | `snapraid smart` → `snapraid_smart.prom` |
+| `scripts/jobs_exporter.py` | Last successful sync/scrub time and duration → `snapraid_jobs.prom` |
 
 ## How it works
 
@@ -64,22 +64,20 @@ Paths used on vividy:
    `AFTER_HOOK_CMD` in `snapraid.conf`):
    ```bash
    pgrep -af 'node.exporter' | grep -o 'collector.textfile.directory[= ][^ ]*'
-   # no output = the default; the Debian package (prometheus-node-exporter) sets it in
-   # /etc/default/prometheus-node-exporter (ARGS)
    ```
 
 2. Install the exporters:
    ```bash
    sudo install -d -m 755 /opt/snapraid-metrics
-   sudo install -m 755 diff_exporter.py status_exporter.py smart_exporter.py jobs_exporter.py /opt/snapraid-metrics/
+   sudo install -m 755 scripts/{diff,status,smart,jobs}_exporter.py /opt/snapraid-metrics/
    ```
 
 3. Install the job script and its configuration (back up the current ones first):
    ```bash
    sudo cp -a /usr/local/sbin/snapraid-sync.sh /usr/local/sbin/snapraid-sync.sh.bak
    sudo cp -a /usr/local/sbin/snapraid.conf /usr/local/sbin/snapraid.conf.bak
-   sudo install -m 755 snapraid-sync.sh /usr/local/sbin/
-   sudo install -m 644 snapraid.conf /usr/local/sbin/
+   sudo install -m 755 scripts/snapraid-sync.sh /usr/local/sbin/
+   sudo install -m 644 scripts/snapraid.conf /usr/local/sbin/
    ```
    If you keep your own `snapraid.conf`, copy these settings into it instead (see
    [Configuration](#configuration)): `SNAPRAID_METRICS_DIR`, `SMART_LOG=1`, `SNAP_STATUS=1`,
@@ -93,8 +91,10 @@ Paths used on vividy:
    ```bash
    sudo /usr/local/sbin/snapraid-sync.sh
    ls -l /var/lib/snapraid-metrics/ /var/lib/node_exporter/snapraid_*.prom
-   curl -s localhost:9100/metrics | grep '^snapraid_'
+   grep -h '^snapraid_' /var/lib/node_exporter/snapraid_*.prom
    ```
+   To check that Prometheus gets them, grep vividy's metrics from quincy
+   ([Reading metrics](../README.md#conventions)).
    The report (email or `/tmp/snapRAID.out`) ends with the `### Custom Hook - [Prometheus metrics]`
    section: every exporter prints `Successfully wrote metrics to ...` or an error.
 
@@ -104,8 +104,8 @@ Paths used on vividy:
    sudo crontab -l | grep _exporter.py
    ```
 
-7. Install the MergerFS collector and the alert rules, see [MergerFS collector](#mergerfs-collector)
-   and [Alert rules](#alert-rules).
+7. Install the MergerFS collector ([textfile-collectors.md](textfile-collectors.md#install-on-vividy)) and the
+   alert rules on quincy ([prometheus-rules-notifications.md, Part 1](prometheus-rules-notifications.md#part-1-deploy-the-prometheus-configuration-and-rules)).
 
 ## Configuration
 
@@ -149,7 +149,7 @@ A job is successful when `snapraid-sync.sh` finds its "Everything OK"/"Nothing t
 
 | Variable | Used by | Default |
 |---|---|---|
-| `TEXTFILE_DIRECTORY` | all exporters, directory for the `.prom` files | `/var/lib/prometheus/node_exporter` |
+| `TEXTFILE_DIRECTORY` | all exporters, directory for the `.prom` files | `/var/lib/node_exporter` |
 | `SNAPRAID_INPUT_FILE` | `diff_`, `status_`, `smart_exporter.py`: read this file instead of running `sudo snapraid <command>` | not set (run the command) |
 | `SNAPRAID_METRICS_DIR` | `jobs_exporter.py`: directory with the `*.timestamp`/`*.duration` files | `/var/lib/snapraid-metrics` |
 
@@ -214,7 +214,7 @@ snapraid_array_failure_probability_percent 0
   So for an SSD array, `snapraid_array_failure_probability_percent` is always 0.
 - Both table layouts are supported: 8 columns (before SnapRAID 13) and 9 columns with
   "Wear Level" (SnapRAID 13+).
-- SSD health alerts use smartctl_exporter (`../prometheus-rules/ssd.yml`), not these metrics.
+- SSD health alerts use smartctl_exporter (`prometheus/rules/ssd.yml`), not these metrics.
 
 ### Status metrics (`status_exporter.py`, `snapraid_status.prom`)
 ```
@@ -295,101 +295,10 @@ snapraid_diff_has_differences 0
 ```
 `relocated` is printed by SnapRAID 14+; with older versions it is 0.
 
-## MergerFS collector
-
-`../prometheus-rules/textfile-collector/mergerfs-health.sh`, run every minute by
-`mergerfs-health.timer`, writes `mergerfs.prom` (also described, together with the Pi-hole
-collector, in `../prometheus-rules/textfile-collector/README.md`):
-
-| Metric | Meaning |
-|---|---|
-| `mergerfs_mounted{pool}` | 1 = the pool is mounted as `fuse.mergerfs`, read-write, and answers `stat -f` within 10 s |
-| `mergerfs_member_count{pool}` | number of branches (member disks) that are mounted |
-| `mergerfs_expected_member_count{pool}` | number of configured branches (`MERGERFS_BRANCHES`) |
-| `mergerfs_branch_mounted{branch}` | 1 = the branch is on its own filesystem, not on `/` |
-| `mergerfs_branch_writable{branch}` | 1 = that filesystem is mounted read-write |
-| `snapraid_parity_mounted{parity}` | 1 = the directory of the parity file is on its own filesystem, not on `/` (only with `SNAPRAID_PARITY`) |
-| `snapraid_parity_writable{parity}` | 1 = that filesystem is mounted read-write |
-| `snapraid_parity_file_present{parity}` | 1 = the parity file exists |
-
-- The parity disk is not a MergerFS branch (MergerFS would put data files on it), so it is listed
-  separately in `SNAPRAID_PARITY`: the parity file paths from the `parity`/`2-parity` lines of
-  `/etc/snapraid.conf`. The collector checks the file's directory (a missing file must not look
-  like a missing disk) and then the file itself. These metrics have the `snapraid_` prefix because
-  the parity disk belongs to SnapRAID, but they are written to `mergerfs.prom` every minute.
-- When a member disk is not mounted, its branch is only an empty directory on the SD card.
-  MergerFS keeps using it and may write new files there, so the collector checks that every branch
-  is on a filesystem other than `/`.
-- A disk mounted with `errors=remount-ro` becomes read-only after a filesystem error:
-  `mergerfs_branch_writable` 0.
-- The collector does not write test files to the pool (no extra writes, nothing for SnapRAID to see).
-- A USB disk that disappears while still mounted can look mounted; `SmartDeviceMissing` in
-  `ssd.yml` catches that.
-- Needs `findmnt` (util-linux) and `timeout`/`stat` (coreutils), installed on Raspberry Pi OS. Runs
-  as root (writes to the textfile directory).
-
-Example:
-```
-mergerfs_mounted{pool="/mnt/storage"} 1
-mergerfs_member_count{pool="/mnt/storage"} 2
-mergerfs_expected_member_count{pool="/mnt/storage"} 2
-mergerfs_branch_mounted{branch="/mnt/dA"} 1
-mergerfs_branch_mounted{branch="/mnt/dB"} 1
-mergerfs_branch_writable{branch="/mnt/dA"} 1
-mergerfs_branch_writable{branch="/mnt/dB"} 1
-snapraid_parity_mounted{parity="/mnt/parity/snapraid.parity"} 1
-snapraid_parity_writable{parity="/mnt/parity/snapraid.parity"} 1
-snapraid_parity_file_present{parity="/mnt/parity/snapraid.parity"} 1
-```
-
-### Installation on vividy
-
-1. Find the pool mount point and its branches in the mergerfs line of `/etc/fstab`
-   (`<branches> <mount point> fuse.mergerfs <options>`):
-   ```bash
-   grep mergerfs /etc/fstab
-   findmnt -t fuse.mergerfs
-   ```
-   and the parity files in the SnapRAID configuration:
-   ```bash
-   grep -E '^[0-9-]*parity' /etc/snapraid.conf
-   ```
-
-2. Install the script and the systemd units:
-   ```bash
-   cd ../prometheus-rules/textfile-collector
-   sudo install -m 755 mergerfs-health.sh /usr/local/bin/
-   sudo install -m 644 mergerfs-health.service mergerfs-health.timer /etc/systemd/system/
-   ```
-
-3. Set the pool and branches (space-separated, no spaces in paths) and the textfile directory.
-   `/mnt/storage` in the unit file is a placeholder: with a wrong pool path, `MergerFSNotMounted` fires.
-   ```bash
-   sudoedit /etc/systemd/system/mergerfs-health.service
-   ```
-   ```ini
-   Environment=TEXTFILE_DIR=/var/lib/node_exporter
-   Environment=MERGERFS_POOL=/mnt/storage
-   Environment="MERGERFS_BRANCHES=/mnt/dA /mnt/dB"
-   Environment="SNAPRAID_PARITY=/mnt/parity/snapraid.parity"
-   ```
-   With a glob in fstab (e.g. `/mnt/d*`), list the directories it matches. `SNAPRAID_PARITY` takes
-   the parity **file** paths (not the mount points), space-separated; `/mnt/parity/snapraid.parity`
-   is a placeholder, with a wrong path `SnapRAIDParityMissing` or `SnapRAIDParityFileMissing` fires.
-
-4. Enable the timer and check the output:
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now mergerfs-health.timer
-   sudo systemctl start mergerfs-health.service
-   systemctl status mergerfs-health.service --no-pager
-   cat /var/lib/node_exporter/mergerfs.prom
-   ```
-   All values should be 1, and `member_count` equal to `expected_member_count`.
-
 ## Alert rules
 
-`../prometheus-rules/mergerfs-snapraid.yml` (loaded by Prometheus on quincy):
+`prometheus/rules/mergerfs-snapraid.yml` (loaded by Prometheus on quincy). The MergerFS and parity alerts use the
+`mergerfs-health` metrics ([textfile-collectors.md](textfile-collectors.md#mergerfs-health-vividy)).
 
 | Alert | Severity | Fires when |
 |---|---|---|
@@ -415,15 +324,8 @@ snapraid_parity_file_present{parity="/mnt/parity/snapraid.parity"} 1
 `mergerfs.prom` is checked by `TextfileMetricsStale` (1 h) in `host.yml`, which skips the daily
 `snapraid_*.prom` files.
 
-Install on quincy (adjust the rules directory to `rule_files` in `prometheus.yml`):
-```bash
-promtool check rules mergerfs-snapraid.yml host.yml
-sudo install -m 644 mergerfs-snapraid.yml host.yml /etc/prometheus/rules/
-sudo systemctl reload prometheus      # or: curl -X POST localhost:9090/-/reload
-```
-
-Grafana dashboard for all SnapRAID and MergerFS metrics: `../prometheus-rules/grafana/snapraid-mergerfs.json`,
-install steps in `../prometheus-rules/README.md` (Part 3).
+Installed with the other rules ([prometheus-rules-notifications.md, Part 1](prometheus-rules-notifications.md#part-1-deploy-the-prometheus-configuration-and-rules)).
+Dashboard: [NAS storage: SnapRAID and MergerFS](grafana-dashboards.md#nas-storage-snapraid-and-mergerfs).
 
 Example queries:
 ```promql
@@ -441,23 +343,16 @@ The exporters can parse saved output instead of running SnapRAID, e.g. the `.out
 ```bash
 mkdir -p /tmp/prom-test
 for e in diff status smart; do
-  SNAPRAID_INPUT_FILE=/var/lib/snapraid-metrics/snapraid_$e.out TEXTFILE_DIRECTORY=/tmp/prom-test ./${e}_exporter.py
+  SNAPRAID_INPUT_FILE=/var/lib/snapraid-metrics/snapraid_$e.out TEXTFILE_DIRECTORY=/tmp/prom-test scripts/${e}_exporter.py
 done
-SNAPRAID_METRICS_DIR=/var/lib/snapraid-metrics TEXTFILE_DIRECTORY=/tmp/prom-test ./jobs_exporter.py
+SNAPRAID_METRICS_DIR=/var/lib/snapraid-metrics TEXTFILE_DIRECTORY=/tmp/prom-test scripts/jobs_exporter.py
 cat /tmp/prom-test/*.prom
 ```
 
 Or capture new output (needs root, as `snapraid` does):
 ```bash
 sudo snapraid smart > /tmp/smart.out
-SNAPRAID_INPUT_FILE=/tmp/smart.out TEXTFILE_DIRECTORY=/tmp/prom-test ./smart_exporter.py
-```
-
-MergerFS collector, writing to a test directory:
-```bash
-sudo TEXTFILE_DIR=/tmp/prom-test MERGERFS_POOL=/mnt/storage MERGERFS_BRANCHES="/mnt/dA /mnt/dB" \
-  ../prometheus-rules/textfile-collector/mergerfs-health.sh
-cat /tmp/prom-test/mergerfs.prom
+SNAPRAID_INPUT_FILE=/tmp/smart.out TEXTFILE_DIRECTORY=/tmp/prom-test scripts/smart_exporter.py
 ```
 
 ## Troubleshooting
@@ -467,8 +362,7 @@ cat /tmp/prom-test/mergerfs.prom
 | A `snapraid_*.prom` file is not updated | The `### Custom Hook - [Prometheus metrics]` section of the job report; `ls -l /var/lib/snapraid-metrics/`. A missing `.out` file: `SMART_LOG`/`SNAP_STATUS` is not 1, or the job stopped before the end. |
 | `Error parsing line: ...` from `smart_exporter.py` | A `snapraid smart` table layout that is not supported yet: send the `snapraid_smart.out` file. |
 | No `snapraid_sync_timestamp_seconds` | No sync succeeded since installing (also check `SNAPRAID_METRICS_DIR` is set and survives reboots). |
-| `MergerFSNotMounted` right after installing | Wrong `MERGERFS_POOL` in `mergerfs-health.service`; compare with `findmnt -t fuse.mergerfs`. |
-| Metrics not in Prometheus | `TEXTFILE_DIRECTORY`/`TEXTFILE_DIR` differ from node_exporter's `--collector.textfile.directory`; `curl -s localhost:9100/metrics \| grep node_textfile_scrape_error`. |
+| Metrics not in Prometheus | `TEXTFILE_DIRECTORY` in `AFTER_HOOK_CMD` differs from node_exporter's `--collector.textfile.directory`; `node_textfile_scrape_error` is 1 for a malformed file. |
 
 ## Important caveats
 

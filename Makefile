@@ -9,7 +9,10 @@ PROM_CONFIG   := prometheus/prometheus.yml
 PROM_RULES    := $(wildcard prometheus/rules/*.yml)
 AM_CONFIG     := prometheus/alertmanager.example.yml
 COMPOSE_FILES := $(wildcard docker/*/docker-compose.yml)
-SHELL_SCRIPTS := $(wildcard scripts/*.sh)
+# snapraid-sync.sh is upstream snapraid-aio-script with local changes: only errors fail the lint,
+# so its style warnings don't have to be fixed in code that is merged from upstream.
+UPSTREAM_SCRIPTS := scripts/snapraid-sync.sh
+SHELL_SCRIPTS := $(filter-out $(UPSTREAM_SCRIPTS),$(wildcard scripts/*.sh))
 YAML_FILES    := $(PROM_RULES) $(PROM_CONFIG) $(AM_CONFIG)
 
 help: ## Show available targets
@@ -39,6 +42,7 @@ compose: ## Validate Docker Compose files
 shellcheck: ## Lint shell scripts
 	@echo ">> running shellcheck"
 	$(SHELLCHECK) $(SHELL_SCRIPTS)
+	$(SHELLCHECK) --severity=error $(UPSTREAM_SCRIPTS)
 
 yaml: ## Lint YAML files
 	@echo ">> running yamllint"
@@ -46,6 +50,6 @@ yaml: ## Lint YAML files
 
 lint: shellcheck yaml ## Run all linters
 
-validate: rules config # alertmanager compose ## Run all validation checks
+validate: rules config alertmanager ## Run all validation checks
 
 all: validate lint ## Run everything

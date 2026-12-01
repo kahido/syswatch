@@ -1,5 +1,5 @@
 # Alertmanager configuration for quincy: Telegram + email + Watchdog heartbeat.
-# Step-by-step setup: README.md ("Notifications (Alertmanager)").
+# Step-by-step setup: docs/prometheus-rules-notifications.md, Part 2.
 #
 #   critical  -> Telegram + email   (two independent channels)
 #   warning   -> Telegram
@@ -57,7 +57,7 @@ receivers:
     telegram_configs:
       - &telegram
         bot_token_file: /etc/alertmanager/secrets/telegram-token
-        chat_id: <chat-id>              # integer, no quotes (negative for a group chat)
+        chat_id: 123456789              # <chat-id>: replace; integer, no quotes (negative for a group chat)
         send_resolved: true
         parse_mode: HTML
         message: |-

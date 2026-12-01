@@ -56,7 +56,7 @@ def generate_prometheus_metrics(metrics_dir: Path) -> str:
 def main():
     # Get directories from environment variables or use defaults
     metrics_dir = Path(os.getenv('SNAPRAID_METRICS_DIR', '/var/lib/snapraid-metrics'))
-    output_dir = os.getenv('TEXTFILE_DIRECTORY', '/var/lib/prometheus/node_exporter')
+    output_dir = os.getenv('TEXTFILE_DIRECTORY', '/var/lib/node_exporter')
     output_path = Path(output_dir) / 'snapraid_jobs.prom'
 
     # Generate metrics

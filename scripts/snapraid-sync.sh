@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Upstream code: the configuration is sourced at run time (SC1090); functions run from traps look
+# unreachable to shellcheck (SC2317).
+# shellcheck disable=SC1090,SC2317
 ########################################################################
 #                                                                      #
 #   Project page: https://github.com/auanasgheps/snapraid-aio-script   #
@@ -528,6 +531,8 @@ sed_me(){
   # process and redirect output. We close stream because of the calls to new
   # wait function in between sed_me calls. If we do not do this we try to close
   # Processes which are not parents of the shell.
+  # OUT and ERROR are saved file descriptors (exec {OUT}>&1 {ERROR}>&2): this restores stdout and stderr.
+  # shellcheck disable=SC2261
   exec >& "$OUT" 2>& "$ERROR"
   sed -i "$1" "$2"
 
@@ -1110,6 +1115,8 @@ fi
 # finish. Probably not the best way of 'fixing' this issue. Someone with more
 # knowledge can provide better insight.
 close_output_and_wait(){
+  # OUT and ERROR are saved file descriptors (exec {OUT}>&1 {ERROR}>&2): this restores stdout and stderr.
+  # shellcheck disable=SC2261
   exec >& "$OUT" 2>& "$ERROR"
   CHILD_PID=$(pgrep -P $$)
   if [ -n "$CHILD_PID" ]; then

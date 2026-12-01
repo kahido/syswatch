@@ -112,7 +112,7 @@ def generate_prometheus_metrics(metrics: DiffMetrics) -> str:
 
 def main():
     # Get output directory from environment variable or use default
-    output_dir = os.getenv('TEXTFILE_DIRECTORY', '/var/lib/prometheus/node_exporter')
+    output_dir = os.getenv('TEXTFILE_DIRECTORY', '/var/lib/node_exporter')
     output_path = Path(output_dir) / 'snapraid_diff.prom'
 
     # Get snapraid output

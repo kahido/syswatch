@@ -1,7 +1,7 @@
 # quincy only.
 groups:
   # Pi-hole runs in Docker on quincy, so systemd can't see it. The metrics come from
-  # textfile-collector/pihole-health.sh (pihole.prom), run every minute by a systemd timer.
+  # scripts/pihole-health.sh (pihole.prom), run every minute by a systemd timer.
   - name: pihole
     rules:
       - alert: PiHoleContainerDown

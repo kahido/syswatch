@@ -152,7 +152,7 @@ def generate_prometheus_metrics(disks: List[DiskMetrics], array_failure_prob: Op
 
 def main():
     # Set the output file path
-    output_dir = os.getenv('TEXTFILE_DIRECTORY', '/var/lib/prometheus/node_exporter')
+    output_dir = os.getenv('TEXTFILE_DIRECTORY', '/var/lib/node_exporter')
     output_path = Path(output_dir) / 'snapraid_smart.prom'
     
     # Get snapraid smart output

@@ -4,7 +4,7 @@
 # if the pings stop, that service notifies you.
 #
 # Before enabling (rename to watchdog.yml), add the "heartbeat" route and receiver to
-# alertmanager.yml (see claude_notes/prometheus-rules-review-2026-11-12.md), otherwise
+# alertmanager.yml (see docs/prometheus-rules-notifications.md, Part 2), otherwise
 # this alert goes to the default receiver and notifies you every repeat_interval.
 groups:
   - name: watchdog

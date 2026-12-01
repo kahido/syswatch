@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local test output
+prom-test/
+*.prom
+
+# Secrets (never commit)
+*.password
+secrets/
+
+# Editors
+*.swp
+*~
+.vscode/
+.idea/

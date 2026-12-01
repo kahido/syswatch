@@ -13,7 +13,7 @@ groups:
             The MergerFS pool is unavailable. Check the mount unit,
             underlying member disks, and filesystem errors.
 
-      # MergerFS metrics: textfile-collector/mergerfs-health.sh (mergerfs.prom), every minute.
+      # MergerFS metrics: scripts/mergerfs-health.sh (mergerfs.prom), every minute.
       # A branch whose disk is missing is an empty directory on the SD card, and MergerFS
       # may write new files there.
       - alert: MergerFSMemberMissing
@@ -77,7 +77,7 @@ groups:
             mounted there; SnapRAID refuses to sync without it.
 
       # SnapRAID metrics are written by snapraid-sync.sh and its exporters
-      # (snapraid-script/), once per run, at the end of the daily job:
+      # (scripts/, docs/snapraid-exporters.md), once per run, at the end of the daily job:
       #   snapraid_jobs.prom    time and duration of the last successful sync/scrub
       #   snapraid_status.prom  `snapraid status` after sync and scrub
       #   snapraid_diff.prom    `snapraid diff` before sync (changes the sync has to process)

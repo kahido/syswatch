@@ -2,15 +2,15 @@
 
 Small scripts that check something node_exporter cannot see by itself and write the result as a
 `.prom` file for the node_exporter textfile collector. Each one is run every minute by a systemd
-timer. The alert rules that use their metrics are in the parent directory (`../*.yml`).
+timer.
 
-| Collector | Host | Writes | Checks | Alert rules |
-|---|---|---|---|---|
-| `pihole-health.sh` | quincy | `pihole.prom` | Pi-hole Docker container, local and upstream DNS | `../pihole.yml` |
-| `mergerfs-health.sh` | vividy | `mergerfs.prom` | MergerFS pool, its member disks, and the SnapRAID parity disks | `../mergerfs-snapraid.yml` |
+| Collector | Host | Files | Writes | Checks | Alert rules |
+|---|---|---|---|---|---|
+| `pihole-health` | quincy | `scripts/pihole-health.sh`, `systemd/pihole-health.{service,timer}` | `pihole.prom` | Pi-hole Docker container, local and upstream DNS | `prometheus/rules/pihole.yml` |
+| `mergerfs-health` | vividy | `scripts/mergerfs-health.sh`, `systemd/mergerfs-health.{service,timer}` | `mergerfs.prom` | MergerFS pool, its member disks, and the SnapRAID parity disks | `prometheus/rules/mergerfs-snapraid.yml` |
 
 The SnapRAID metrics on vividy are not written here: they come from the daily SnapRAID job, see
-`../../snapraid-script/readme.md`.
+[snapraid-exporters.md](snapraid-exporters.md). Dashboards: [grafana-dashboards.md](grafana-dashboards.md).
 
 Both scripts:
 - write to a temporary file and rename it, so node_exporter never reads a half-written file
@@ -19,23 +19,16 @@ Both scripts:
 - only read local state and write the `.prom` file: they don't send anything anywhere.
 
 If a script stops running, node_exporter keeps serving the last values and the alerts based on
-them would never fire. `TextfileMetricsStale` in `../host.yml` alerts when a `.prom` file is older
+them would never fire. `TextfileMetricsStale` in `host.yml` alerts when a `.prom` file is older
 than 1 hour, and the `*MetricsMissing` alerts fire when the metrics are not exported at all.
 
 ## Textfile directory
 
 `TEXTFILE_DIR` in the `.service` file must be node_exporter's `--collector.textfile.directory`:
-
-| Host | Directory |
-|---|---|
-| quincy | `/var/lib/prometheus/node-exporter` (Debian package default) |
-| vividy | `/var/lib/node_exporter` |
-
+`/var/lib/node_exporter` on both hosts (`exporters/node-exporter.*.service`), which is also the scripts' default.
 Check on the host:
 ```bash
 pgrep -af 'node.exporter' | grep -o 'collector.textfile.directory[= ][^ ]*'
-# no output = the default; the Debian package (prometheus-node-exporter) sets it in
-# /etc/default/prometheus-node-exporter (ARGS)
 ```
 
 ## pihole-health (quincy)
@@ -55,25 +48,25 @@ Configuration (`Environment=` in `pihole-health.service`):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TEXTFILE_DIR` | `/var/lib/prometheus/node-exporter` | node_exporter textfile directory |
+| `TEXTFILE_DIR` | `/var/lib/node_exporter` | node_exporter textfile directory |
 | `PIHOLE_CONTAINER` | `pihole` | Docker container name |
 | `PIHOLE_DNS` | `127.0.0.1` | DNS server address to query |
 
 Needs `docker` and `dig`. The response times come from the two `dig` queries the script already makes
 (no extra queries); dig reports whole milliseconds.
 
-Grafana dashboard: `../grafana/pihole.json`, see `../README.md` (Part 4).
+Grafana dashboard: [Pi-hole](grafana-dashboards.md#pi-hole).
 
 ### Install on quincy
 ```bash
 sudo apt install bind9-dnsutils        # dig
-sudo install -m 755 pihole-health.sh /usr/local/bin/
-sudo install -m 644 pihole-health.service pihole-health.timer /etc/systemd/system/
+sudo install -m 755 scripts/pihole-health.sh /usr/local/bin/
+sudo install -m 644 systemd/pihole-health.service systemd/pihole-health.timer /etc/systemd/system/
 sudoedit /etc/systemd/system/pihole-health.service   # check TEXTFILE_DIR / PIHOLE_CONTAINER
 sudo systemctl daemon-reload
 sudo systemctl enable --now pihole-health.timer
 sudo systemctl start pihole-health.service
-cat /var/lib/prometheus/node-exporter/pihole.prom
+cat /var/lib/node_exporter/pihole.prom
 ```
 Expected: the three `*_up`/`*_running` metrics 1, and both `*_response_seconds` present, e.g.:
 ```
@@ -111,14 +104,14 @@ pihole_upstream_dns_response_seconds 0.035
 - Every filesystem access has a 10 s timeout, so a hung FUSE or USB mount cannot block the script.
 - No test files are written to the pool (no extra writes, nothing for SnapRAID to see).
 - A USB disk that disappears while still mounted can look mounted; `SmartDeviceMissing` in
-  `../ssd.yml` catches that.
+  `ssd.yml` catches that.
 
 Configuration (`Environment=` in `mergerfs-health.service`):
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `TEXTFILE_DIR` | `/var/lib/node_exporter` | node_exporter textfile directory |
-| `MERGERFS_POOL` | (required) | MergerFS mount point. `/mnt/storage` in the unit file is a placeholder. |
+| `MERGERFS_POOL` | (required) | MergerFS mount point (`/mnt/pool` in the unit file). |
 | `MERGERFS_BRANCHES` | (required) | Branch directories, space-separated, no spaces in paths. With a glob in fstab (e.g. `/mnt/d*`), list the directories it matches. |
 | `SNAPRAID_PARITY` | (empty: no parity metrics) | Parity **files**, space-separated, as in the `parity` / `2-parity` lines of `/etc/snapraid.conf`. `/mnt/parity/snapraid.parity` in the unit file is a placeholder. |
 
@@ -129,13 +122,13 @@ Example output:
 ```
 # HELP mergerfs_mounted 1 if the MergerFS pool is mounted read-write and responds.
 # TYPE mergerfs_mounted gauge
-mergerfs_mounted{pool="/mnt/storage"} 1
+mergerfs_mounted{pool="/mnt/pool"} 1
 # HELP mergerfs_member_count Number of MergerFS branches (member disks) that are mounted.
 # TYPE mergerfs_member_count gauge
-mergerfs_member_count{pool="/mnt/storage"} 2
+mergerfs_member_count{pool="/mnt/pool"} 2
 # HELP mergerfs_expected_member_count Number of configured MergerFS branches.
 # TYPE mergerfs_expected_member_count gauge
-mergerfs_expected_member_count{pool="/mnt/storage"} 2
+mergerfs_expected_member_count{pool="/mnt/pool"} 2
 # HELP mergerfs_branch_mounted 1 if the branch is on its own mounted filesystem (not the root filesystem).
 # TYPE mergerfs_branch_mounted gauge
 mergerfs_branch_mounted{branch="/mnt/dA"} 1
@@ -170,17 +163,19 @@ snapraid_parity_file_present{parity="/mnt/parity/snapraid.parity"} 1
 
 2. Install the script and the systemd units:
    ```bash
-   sudo install -m 755 mergerfs-health.sh /usr/local/bin/
-   sudo install -m 644 mergerfs-health.service mergerfs-health.timer /etc/systemd/system/
+   sudo install -m 755 scripts/mergerfs-health.sh /usr/local/bin/
+   sudo install -m 644 systemd/mergerfs-health.service systemd/mergerfs-health.timer /etc/systemd/system/
    ```
 
-3. Set the pool, the branches, the parity files and the textfile directory:
+3. Set the pool, the branches, the parity files and the textfile directory. A wrong pool path makes
+   `MergerFSNotMounted` fire; `/mnt/parity/snapraid.parity` is a placeholder, a wrong parity path makes
+   `SnapRAIDParityMissing` or `SnapRAIDParityFileMissing` fire.
    ```bash
    sudoedit /etc/systemd/system/mergerfs-health.service
    ```
    ```ini
    Environment=TEXTFILE_DIR=/var/lib/node_exporter
-   Environment=MERGERFS_POOL=/mnt/storage
+   Environment=MERGERFS_POOL=/mnt/pool
    Environment="MERGERFS_BRANCHES=/mnt/dA /mnt/dB"
    Environment="SNAPRAID_PARITY=/mnt/parity/snapraid.parity"
    ```
@@ -200,13 +195,14 @@ snapraid_parity_file_present{parity="/mnt/parity/snapraid.parity"} 1
 Run a collector by hand, writing to a test directory instead of the real one:
 ```bash
 mkdir -p /tmp/prom-test
-sudo TEXTFILE_DIR=/tmp/prom-test MERGERFS_POOL=/mnt/storage MERGERFS_BRANCHES="/mnt/dA /mnt/dB" \
-  SNAPRAID_PARITY=/mnt/parity/snapraid.parity ./mergerfs-health.sh
-sudo TEXTFILE_DIR=/tmp/prom-test ./pihole-health.sh
+sudo TEXTFILE_DIR=/tmp/prom-test MERGERFS_POOL=/mnt/pool MERGERFS_BRANCHES="/mnt/dA /mnt/dB" \
+  SNAPRAID_PARITY=/mnt/parity/snapraid.parity scripts/mergerfs-health.sh     # vividy
+sudo TEXTFILE_DIR=/tmp/prom-test scripts/pihole-health.sh                     # quincy
 cat /tmp/prom-test/*.prom
 ```
 
-Check that node_exporter serves the metrics and can read the files:
+Check that node_exporter serves the metrics and can read the files (on quincy; for vividy use the HTTPS
+command from [Reading metrics](../README.md#conventions)):
 ```bash
 curl -s localhost:9100/metrics | grep -E '^(mergerfs|snapraid_parity|pihole)_'
 curl -s localhost:9100/metrics | grep -E '^node_textfile_(scrape_error|mtime_seconds)'
