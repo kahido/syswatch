@@ -1,6 +1,6 @@
 # Grafana dashboards
 
-Three dashboards in `grafana/dashboards/`, all for Grafana 10 or newer with the Prometheus data source on quincy.
+Four dashboards in `grafana/dashboards/`, all for Grafana 10 or newer with the Prometheus data source on quincy.
 Overview of the setup: [../README.md](../README.md).
 
 | File | Title (uid) | Data | Default range |
@@ -8,12 +8,14 @@ Overview of the setup: [../README.md](../README.md).
 | `snapraid-mergerfs.json` | NAS storage: SnapRAID and MergerFS (`nas-snapraid-mergerfs`) | SnapRAID exporters, `mergerfs-health`, node_exporter filesystems (vividy) | 30 days |
 | `pihole.json` | Pi-hole (`pihole-health`) | `pihole-health`, node_exporter (quincy) | 24 hours |
 | `raspberry-pi.json` | Raspberry Pi: system and SSDs (`rpi-node-smart`) | node_exporter, smartctl_exporter (both Pis) | 24 hours |
+| `monitoring-stack.json` | Monitoring stack: Prometheus and Alertmanager (`monitoring-stack`) | Prometheus and Alertmanager self-metrics, `ALERTS`, `up`, node_exporter systemd (quincy) | 24 hours |
 
-Common to all three:
+Common to all four:
 - Colors, thresholds and OK/FAIL expressions use the alert conditions of `prometheus/rules/*.yml`; each panel's
   description (the (i) icon) names its alert.
 - Variables `Data source` (first Prometheus data source) and `Host` (hosts that export the dashboard's metrics;
-  empty if the `host` label is missing on the scrape targets).
+  empty if the `host` label is missing on the scrape targets). The monitoring stack dashboard has no `Host`: it
+  selects by scrape job (`job="prometheus"`, `job="alertmanager"`).
 - Checked: valid JSON, no overlapping panels, every query uses metric and label names the exporters write.
   Not yet loaded in a real Grafana.
 
@@ -143,3 +145,32 @@ One Pi at a time, chosen with **Host** (hosts that export `node_uname_info`). Fo
 | CPU frequency | `cpufreq` collector disabled, or no cpufreq driver |
 | Whole SSD row | smartctl_exporter not scraped, or SMART not passed through by the USB bridge (`smartctl -a -d sat /dev/sdX`) |
 | Single SSD columns (wear, counters) | the drive does not report that attribute (vividy's SSDs: no 187/197, the Kioxia also no 5/199); wear uses devstat, else attributes 177/202/231/233 |
+
+## Monitoring stack: Prometheus and Alertmanager
+
+Is the monitoring itself working: what fires, which targets are down, and can an alert reach you.
+
+| Row | Panels |
+|---|---|
+| Overview | critical/warning/pending alerts, targets down, Alertmanager reachable, Prometheus -> Alertmanager errors (15 min), config reload OK (Prometheus, Alertmanager), Prometheus uptime |
+| Alerts | table of pending and firing alerts (from `ALERTS`, Watchdog excluded); timeline of firing alerts per alert and host (red critical, orange warning) |
+| Scrape targets | up/down timeline per job; scrape duration (10 s timeout line), samples per scrape, new series per scrape (churn) |
+| Prometheus | version, head series, storage (1.2/1.6 GB like `PrometheusTSDBHighUsage`), data retained, rule failures and TSDB errors (24 h); storage size with retention limit, ingestion; rule group duration, rule failures and missed iterations, query duration p90; notifications to Alertmanager (sent, errors, dropped, queue); memory and CPU of Prometheus, Alertmanager and the exporters (per job); HTTP API 4xx/5xx |
+| Alertmanager | version, active/suppressed alerts, active silences, failed notifications (24 h), heartbeats (15 min); notifications sent and failed per integration, latency p90; alerts by state, alerts received |
+| Services on quincy | systemd state of prometheus, alertmanager, grafana-server, docker, smartctl-exporter |
+
+- OK/FAIL panels and limits follow `monitoring.yml` (`PrometheusNotificationsFailing`, `PrometheusConfigReloadFailed`,
+  `PrometheusRuleEvaluationFailures`, `PrometheusTSDBHighUsage`, `Alertmanager*`) and `HostScrapeTargetDown`.
+- "Heartbeats (15 min)" counts Watchdog notifications to the `webhook` integration; it should be 2-3.
+- Annotations: "Critical alert firing" (on), "Prometheus restarted" (on), "Config reloaded" (off).
+- Checked: valid JSON, no overlapping panels, all 54 queries parse (`promtool`), every Prometheus metric exists in
+  the 2026-12-01 inventory. The `alertmanager_*` names are the standard Alertmanager metrics, not yet checked
+  against a running instance.
+
+| Panel without data | Cause |
+|---|---|
+| whole Alertmanager row, "Alertmanager" Down, "Notifications to AM" errors | Alertmanager not running (not configured yet on purpose) |
+| Heartbeats (15 min) | Watchdog rule not enabled, or no `webhook` receiver ([prometheus-rules-notifications.md](prometheus-rules-notifications.md)) |
+| Storage size: retention limit line | `--storage.tsdb.retention.size` not set |
+| Services: missing line | unit not installed, or not in `--collector.systemd.unit-include` on quincy |
+| Alert table and timeline empty | nothing is firing (good) |

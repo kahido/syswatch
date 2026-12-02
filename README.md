@@ -46,7 +46,7 @@ quincy: node_exporter (+ pihole.prom), smartctl_exporter -----------------------
 | [docs/prometheus-rules-notifications.md](docs/prometheus-rules-notifications.md) | deploying the Prometheus config and rules; setting up Alertmanager, Telegram, email and the heartbeat step by step; testing and troubleshooting notifications |
 | [docs/textfile-collectors.md](docs/textfile-collectors.md) | `pihole-health` and `mergerfs-health`: metrics, configuration, install, troubleshooting |
 | [docs/snapraid-exporters.md](docs/snapraid-exporters.md) | the daily SnapRAID job, its exporters and metrics, and the NAS alert rules |
-| [docs/grafana-dashboards.md](docs/grafana-dashboards.md) | the three dashboards: contents, import, panels without data |
+| [docs/grafana-dashboards.md](docs/grafana-dashboards.md) | the four dashboards: contents, import, panels without data |
 | [docs/design-notes.md](docs/design-notes.md) | why the rules look the way they do: review findings, fixed bugs, design decisions, change history |
 
 ## Deployment order
@@ -134,7 +134,7 @@ Not yet done or checked on the real hosts. Remove an item when it is done.
       make `MergerFSNotMounted`, `SnapRAIDParityMissing` or `SnapRAIDParityFileMissing` fire.
 - [ ] **`pihole-health`** (quincy): install the current script (response times); check the container name with
       `docker ps` (`PIHOLE_CONTAINER`, default `pihole`).
-- [ ] **Dashboards**: import all three, check that every panel loads without query errors (never loaded in a real
+- [ ] **Dashboards**: import all four, check that every panel loads without query errors (never loaded in a real
       Grafana), set `Mount points` on the NAS dashboard. Empty panels on the Raspberry Pi dashboard answer several
       checks below (thermal, undervoltage, systemd, SMART names, wear attributes).
 
