@@ -288,7 +288,7 @@ time (`host` variable from `node_uname_info`): [grafana-dashboards.md](grafana-d
 - Thresholds, label filters and expressions are taken from `host.yml` and `ssd.yml` (same `fstype` exclusion, same
   wear expression as `SSDWearHigh`, same attribute IDs), so the dashboard shows the alert conditions.
 - smartctl_exporter metric names are those of the prometheus-community exporter, not checked against the
-  installed version (open item in the README).
+  installed version (open item in the README); checked on 2026-12-02, see below).
 
 ## Update 2026-12-01: repository `syswatch`
 
@@ -299,6 +299,28 @@ guide (Parts 3-5 of the notification guide) to `grafana-dashboards.md`, the Merg
 only in `textfile-collectors.md`, and this note keeps the reasoning only (scrape jobs and Alertmanager YAML are
 now real files). New findings from the exporter units: the systemd unit filter (above), vividy's exporters behind
 TLS and basic auth, and `/var/lib/node_exporter` as textfile directory on both hosts.
+
+## Update 2026-12-02: checked against the real hosts
+
+`tools/metrics-inventory.py` listed every metric Prometheus collects (Prometheus 3.16.0, node_exporter 1.12.1,
+smartctl_exporter with smartctl 7.4). Findings and fixes:
+
+- **`statistics_name` was wrong**: smartctl_exporter labels device statistics with `statistic_name` (its
+  `metrics.go`). `SSDWearHigh` and the dashboard's wear queries could never match; fixed.
+- **Device statistics and self-test log were never exported**: smartctl_exporter runs smartctl with only
+  `--attributes --log=error` and has no flag for extra arguments. The wrapper `scripts/smartctl-logs.sh`, set as
+  `--smartctl.path`, adds `--log=devstat --log=selftest` to the per-device calls. This matters for vividy: its
+  Goodram CX400 G2 and Kioxia Exceria report no wear attribute, only devstat "Percentage Used Endurance Indicator".
+  A wrapper was chosen over a textfile script because the metrics keep the exporter's names and labels.
+- **No `node_timex_*`**: the timex collector failed (`node_scrape_collector_success{collector="timex"} 0`) because
+  `ProtectClock=yes` blocks `adjtimex()` even for reading. `ProtectClock=no` in the node_exporter units;
+  `HostClockNotSynchronised` had no data before.
+- **systemd filters** now list the real units (quincy: docker, prometheus, grafana-server, alertmanager,
+  smartctl-exporter, pihole-health; vividy: smartctl-exporter, mergerfs-health). `[.]` instead of `\.`, which
+  systemd would treat as an unknown escape in `ExecStart`. The SnapRAID job runs from cron, so it has no unit.
+- **Alertmanager** is not set up yet (on purpose), so `PrometheusNotificationsFailing` fires. A missing unit has no
+  `node_systemd_unit_state` series, so `MonitoringServiceNotRunning` stays silent about it; no `absent()` rule
+  was added because it would fire until Alertmanager is installed.
 
 ## Alertmanager design
 

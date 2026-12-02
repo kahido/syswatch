@@ -2420,7 +2420,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (device) (smartctl_device_statistics{host=\"$host\",statistics_name=\"Percentage Used Endurance Indicator\"}) or max by (device) (100 - smartctl_device_attribute{host=\"$host\",attribute_id=~\"177|202|231|233\",attribute_value_type=\"value\"})",
+          "expr": "max by (device) (smartctl_device_statistics{host=\"$host\",statistic_name=\"Percentage Used Endurance Indicator\"}) or max by (device) (100 - smartctl_device_attribute{host=\"$host\",attribute_id=~\"177|202|231|233\",attribute_value_type=\"value\"})",
           "legendFormat": "",
           "refId": "D",
           "range": false,
@@ -3032,7 +3032,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (device) (smartctl_device_statistics{host=\"$host\",statistics_name=\"Percentage Used Endurance Indicator\"}) or max by (device) (100 - smartctl_device_attribute{host=\"$host\",attribute_id=~\"177|202|231|233\",attribute_value_type=\"value\"})",
+          "expr": "max by (device) (smartctl_device_statistics{host=\"$host\",statistic_name=\"Percentage Used Endurance Indicator\"}) or max by (device) (100 - smartctl_device_attribute{host=\"$host\",attribute_id=~\"177|202|231|233\",attribute_value_type=\"value\"})",
           "legendFormat": "{{device}}",
           "refId": "A",
           "range": true,

@@ -129,9 +129,10 @@ One Pi at a time, chosen with **Host** (hosts that export `node_uname_info`). Fo
 - `mmcblk0` is the SD card: steady writes there wear it out (vividy boots from it).
 - On USB SSDs, a rising CRC error counter (199) means the cable or USB-SATA bridge, not the SSD.
 - Annotation "Host rebooted" marks reboots of the selected host.
-- smartctl_exporter metric names (`smartctl_device`, `_smart_status`, `_temperature`, `_statistics`, `_attribute`,
-  `_power_on_seconds`, `_capacity_bytes`, `_self_test_log_error_count`, `_smartctl_exit_status`) are those of the
-  prometheus-community exporter, not checked against the installed version.
+- smartctl_exporter metric and label names were checked against the installed exporter (2026-12-01).
+  `smartctl_device_statistics` (wear) and `_self_test_log_error_count` exist only with the `smartctl-logs`
+  wrapper (`--smartctl.path`, see `scripts/smartctl-logs.sh`); without it, wear is shown only for drives with a
+  wear attribute (177/202/231/233), and the self-test column is empty.
 
 | Panel without data | Cause |
 |---|---|
@@ -141,4 +142,4 @@ One Pi at a time, chosen with **Host** (hosts that export `node_uname_info`). Fo
 | Operating system | node_exporter older than the `os` collector |
 | CPU frequency | `cpufreq` collector disabled, or no cpufreq driver |
 | Whole SSD row | smartctl_exporter not scraped, or SMART not passed through by the USB bridge (`smartctl -a -d sat /dev/sdX`) |
-| Single SSD columns (wear, counters) | the drive does not report that attribute; wear uses vendor-specific attributes 177/202/231/233 |
+| Single SSD columns (wear, counters) | the drive does not report that attribute (vividy's SSDs: no 187/197, the Kioxia also no 5/199); wear uses devstat, else attributes 177/202/231/233 |

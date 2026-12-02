@@ -84,11 +84,13 @@ groups:
           summary: "SATA CRC errors on {{ $labels.host }} device {{ $labels.device }}"
           description: "New interface CRC errors. This usually means a bad SATA cable, connector, or backplane, not a bad SSD."
 
-      # Prefer the vendor-neutral ATA device statistic; fall back to the vendor-specific
-      # normalized wear attributes (177 Samsung, 202 Crucial/Micron, 231 SSD_Life_Left, 233 Intel).
+      # Prefer the vendor-neutral ATA device statistic (needs the smartctl-logs wrapper with
+      # devstat: vividy's Goodram CX400 G2 and Kioxia Exceria report it, but none of the wear
+      # attributes); fall back to the vendor-specific normalized wear attributes
+      # (177 Samsung, e.g. quincy's 840 EVO; 202 Crucial/Micron, 231 SSD_Life_Left, 233 Intel).
       - alert: SSDWearHigh
         expr: |
-          (smartctl_device_statistics{statistics_name="Percentage Used Endurance Indicator"} >= 80)
+          (smartctl_device_statistics{statistic_name="Percentage Used Endurance Indicator"} >= 80)
           or on(instance, device)
           (100 - smartctl_device_attribute{attribute_id=~"177|202|231|233", attribute_value_type="value"} >= 80)
         for: 1h

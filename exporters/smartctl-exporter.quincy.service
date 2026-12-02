@@ -34,10 +34,13 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 
+# smartctl-logs (scripts/smartctl-logs.sh) adds these SMART logs to /usr/sbin/smartctl calls:
+# devstat (SSD wear, smartctl_device_statistics) and selftest (self-test log metrics).
+Environment="SMARTCTL_LOGS=devstat selftest"
 ExecStart=/usr/local/bin/smartctl_exporter \
   --web.listen-address=127.0.0.1:9633 \
   --web.telemetry-path=/metrics \
-  --smartctl.path=/usr/sbin/smartctl \
+  --smartctl.path=/usr/local/bin/smartctl-logs \
   --smartctl.interval=60s \
   --smartctl.rescan=60m \
   --smartctl.scan \
