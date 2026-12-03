@@ -1,7 +1,9 @@
 [Unit]
 Description=Prometheus smartctl Exporter
-After=local-fs.target
-Wants=local-fs.target
+# Listens on 10.1.77.5: without network-online it can start before eth0 has that address
+# and fail with "bind: cannot assign requested address".
+After=local-fs.target network-online.target
+Wants=local-fs.target network-online.target
 
 [Service]
 Type=simple

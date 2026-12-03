@@ -36,6 +36,7 @@ quincy: node_exporter (+ pihole.prom), smartctl_exporter -----------------------
 | `scripts/*_exporter.py` | SnapRAID exporters, run by the job's after hook | vividy `/opt/snapraid-metrics/` |
 | `grafana/dashboards/*.json` | Grafana dashboards | quincy Grafana (import or provisioning) |
 | `tools/metrics-inventory.py` | lists every metric Prometheus collects, per job (for dashboard work) | not installed; run on quincy |
+| `tools/collect-smart-debug.sh` | collects the data to diagnose `SmartDeviceMissing` (run with sudo on quincy and vividy) | not installed |
 | `docs/` | setup guides and design notes, see below | |
 | `Makefile`, `.githooks/`, `.github/workflows/` | validation, see [Development](#development) | |
 
